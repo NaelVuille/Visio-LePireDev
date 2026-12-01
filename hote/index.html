@@ -285,33 +285,35 @@
 
         .control-bar {
             position: absolute;
-            top: 0; left: 0; right: 0;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 60px;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 14px 24px;
-            background: linear-gradient(to bottom, rgba(0,0,0,0.75) 0%, transparent 100%);
-            z-index: 30;
+            padding: 0 24px;
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+            z-index: 100;
         }
 
         .live-status-badge {
-            display: inline-flex;
+            display: flex;
             align-items: center;
-            gap: 8px;
-            background: #0000ac;
+            gap: 10px;
             color: #fff;
-            padding: 7px 16px;
-            border-radius: 20px;
-            font-size: 13px;
+            font-size: 14px;
             font-weight: 800;
             letter-spacing: 0.5px;
         }
         .live-status-badge .red-dot {
-            width: 9px;
-            height: 9px;
+            width: 10px;
+            height: 10px;
             border-radius: 50%;
             background: #ff3b30;
-            animation: pulse-anim 1s infinite;
+            animation: pulse-anim 1.2s infinite;
         }
 
         .mode-toggles {
