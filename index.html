@@ -468,6 +468,7 @@
         let clientState = 'idle';    // 'idle' | 'waiting_host' | 'live'
         let noMediaMode = false;     // F2 = sans caméra ni micro
         let isConnectedToHost = false;
+        let reconnectTimer = null;
 
         // ===================================================================
         //  F2 — Raccourci sans caméra/micro
@@ -623,39 +624,61 @@
             connectToHost();
         }
 
+        function scheduleReconnectToHost(delayMs) {
+            if (reconnectTimer) {
+                clearTimeout(reconnectTimer);
+            }
+            reconnectTimer = setTimeout(function () {
+                reconnectTimer = null;
+                connectToHost();
+            }, delayMs);
+        }
+
         function connectToHost() {
+            if (reconnectTimer) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
             setStatus('Connexion au serveur PeerJS…');
 
             if (peer) {
                 try { peer.destroy(); } catch (_) {}
                 peer = null;
             }
+            dataConn = null;
+            isConnectedToHost = false;
 
-            peer = new Peer({ config: ICE_CONFIG });
+            const currentPeer = new Peer({ config: ICE_CONFIG });
+            peer = currentPeer;
 
-            peer.on('open', function () {
+            currentPeer.on('open', function () {
+                if (peer !== currentPeer) return;
                 setStatus('Connexion à l\'hôte (Le Pire Dev)…');
 
                 // Canal de contrôle (DataConnection)
-                dataConn = peer.connect(HOST_ID, { reliable: true });
+                const conn = currentPeer.connect(HOST_ID, { reliable: true });
+                dataConn = conn;
 
                 // Diagnostic : si le canal n'est pas ouvert après 12 s, le réseau bloque la connexion directe
-                var openCheck = dataConn;
                 setTimeout(function () {
-                    if (openCheck === dataConn && !openCheck.open) {
+                    if (conn === dataConn && !conn.open) {
                         showNetWarn(TURN_USERNAME
                             ? "Connexion à l'hôte impossible. Vérifiez que l'hôte est ouvert, puis rechargez."
                             : 'Connexion réseau impossible : identifiants ExpressTURN manquants (TURN_USERNAME / TURN_PASSWORD).');
                     }
                 }, 12000);
 
-                dataConn.on('open', function () {
+                conn.on('open', function () {
+                    if (conn !== dataConn) return;
                     isConnectedToHost = true;
+                    showNetWarn('');
+                    setStatus('Connecté à l\'hôte — Prêt');
                     // Informer l'hôte de l'état actuel (pas encore démarré)
                     sendStatus();
                 });
 
-                dataConn.on('data', function (data) {
+                conn.on('data', function (data) {
+                    if (conn !== dataConn) return;
                     if (data === 'cancel_connect' || (data && data.type === 'cancel_connect')) {
                         handleRemoteCancel();
                         return;
@@ -669,39 +692,47 @@
                     }
                 });
 
-                dataConn.on('close', function () {
+                conn.on('close', function () {
+                    if (conn !== dataConn) return;
                     isConnectedToHost = false;
                     showScreen1();
+                    setStatus("Connexion à l'hôte perdue — reconnexion automatique…");
+                    scheduleReconnectToHost(2000);
                 });
 
-                dataConn.on('error', function (err) {
+                conn.on('error', function (err) {
                     console.error('DataConn error:', err);
+                    if (conn !== dataConn) return;
+                    isConnectedToHost = false;
+                    scheduleReconnectToHost(3000);
                 });
 
                 // --- Appel 1 : Caméra + Micro ---
-                var cameraCall = peer.call(HOST_ID, cameraStream, {
+                var cameraCall = currentPeer.call(HOST_ID, cameraStream, {
                     metadata: { type: 'camera', state: clientState }
                 });
 
                 cameraCall.on('stream', function (remoteStream) {
+                    if (peer !== currentPeer) return;
                     document.getElementById('remoteVideo').srcObject = remoteStream;
                 });
 
                 // --- Appel 2 : Partage d'écran ---
-                peer.call(HOST_ID, screenStream, {
+                currentPeer.call(HOST_ID, screenStream, {
                     metadata: { type: 'screen' }
                 });
             });
 
-            peer.on('error', function (err) {
+            currentPeer.on('error', function (err) {
+                if (peer !== currentPeer) return;
                 console.error('Peer error:', err);
                 if (err.type === 'peer-unavailable') {
                     setStatus("L'hôte n'est pas encore prêt. Nouvelle tentative automatique…");
-                    setTimeout(connectToHost, 3000);
+                    scheduleReconnectToHost(3000);
                 } else if (['network', 'server-error', 'socket-error', 'socket-closed'].indexOf(err.type) !== -1) {
                     // Perte de connexion au serveur PeerJS : nouvelle tentative automatique
                     setStatus('Connexion au serveur perdue — nouvelle tentative…');
-                    setTimeout(connectToHost, 3000);
+                    scheduleReconnectToHost(3000);
                 } else {
                     setStatus('Erreur de connexion : ' + err.message);
                 }
